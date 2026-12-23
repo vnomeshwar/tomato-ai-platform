@@ -6,3 +6,9 @@ India AI Open permits AI tools and asks participants to explain their use.
 - Participant actions still needed: review the service separation and configuration, run tests locally, establish GitHub identity and provider accounts, and verify later features against the brief.
 - No external source repository copied. No performance or provider integration results claimed yet.
 - Append concrete changes, test results, mistakes and fixes with each phase.
+
+## Phase 2
+- ChatGPT helped implement provider configuration, compatible forwarding, an in-memory key store with RPM checks, retry and fallback, circuit-breaker logic, and SSE forwarding. Automated HTTP mocks exercise both provider paths and failure cases.
+- In the participant's smoke checks, Groq generated READY. Gemini 3.8 Flash returned 503 and Helium timed out; native model-list returned HTTP 200. The lighter Gemini model's actual generation and gateway-level live checks still require verification.
+- A local health-test failure due to the build environment's SOCKS proxy was fixed by giving tests a mock HTTP transport instead of attempting live network access.
+- 17 credential-free tests passed during development. Live results must be recorded separately.

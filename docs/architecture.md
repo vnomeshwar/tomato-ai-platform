@@ -35,3 +35,6 @@
 - X-Tomato-Chaos: fail-provider=<name> applies only to that request.
 - Unknown model names, including auto, route by team policy.
 - Test hooks disabled by default; enable with TOMATO_ENABLE_EVAL_HOOKS only for competition tests.
+
+## Phase 2 milestone
+The gateway currently implements a shared async HTTP client, per-team bearer keys (SHA-256 hashes), per-key sliding-window RPM, configured Groq and Gemini endpoints, routing baseline, request-scoped chaos, retry/fallback, and SSE forwarding. The breaker and keys are per-process, reset on restart, and are not distributed. The cheapest/fastest policy currently prefers Groq and quality currently prefers Gemini; actual cost/latency/quality-based selection is pending. Token and INR reservations, PII guardrails, persistent control plane, semantic cache, traces, and evals are pending. Do not expose the development gateway publicly with unauthenticated team-creation hooks until deployment safeguards are in place.
