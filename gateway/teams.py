@@ -19,6 +19,9 @@ class TeamOptions(BaseModel):
     budget_inr: float = Field(default=100.0, ge=0, le=100_000_000, allow_inf_nan=False)
     token_budget: int = Field(default=1_000_000, ge=0, le=100_000_000_000)
     blocked_topics: list[str] = Field(default_factory=list)
+    cache_enabled: bool = True
+    cache_threshold: float = Field(default=0.90, ge=0.70, le=1.0)
+    cache_ttl_seconds: int = Field(default=300, ge=1, le=86400)
     policy: Literal["cheapest", "fastest", "best quality"] = "fastest"
 
 

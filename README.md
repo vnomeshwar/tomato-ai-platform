@@ -2,7 +2,7 @@
 
 An original project for the India AI Open 2026 AI Engineer – Scale challenge: a multi-team LLM platform for secure, reliable and cost-aware model access.
 
-**Current milestone: Phase 3 – durable budgets.** OpenAI-compatible JSON and SSE routing, tool forwarding, authenticated requests, retries, circuit breaking, SQLite-backed rate limits and token/INR reservations are implemented and tested. PII guardrails, cache, dashboard, evals, and reference agent remain pending.
+**Current milestone: Phase 4 – caching and guardrails.** The gateway includes token/INR reservations, a conservative team-scoped semantic cache, pattern PII redaction, blocked-topic policies and schema validation with repair. Dashboard, traces, evals and reference app remain pending.
 
 ## Service layout
 
@@ -49,8 +49,8 @@ Gateway listens at port 8000; control plane is bound to loopback at port 8001. P
 - [x] Phase 2: Provider adapters, chat completions, streaming, tools and development keys (live validation pending)
 - [ ] Phase 3: Policies, retries, fallback, circuit breaker, exact chaos hook (baseline implemented; measured routing pending)
 - [x] Phase 4: Atomic rate limits and token/INR budgets (single-host SQLite ledger)
-- [ ] Phase 5: Team-isolated semantic cache
-- [ ] Phase 6: PII, policy and schema guardrails
+- [x] Phase 5: Team-isolated semantic cache (live embedding test pending)
+- [x] Phase 6: PII, policy and schema guardrails (mock-tested)
 - [ ] Phase 7: Prompt registry and evaluation runs
 - [ ] Phase 8: Async traces, metrics and admin dashboard
 - [ ] Phase 9: Refund agent and end-to-end tests
@@ -71,3 +71,9 @@ Read [architecture decisions](docs/architecture.md) and the [AI-assisted develop
 With the gateway running locally and evaluation hooks enabled, run `python tests/budget_live.py`. It first creates a zero-rupee team and checks for HTTP 429 without calling a provider, then makes one small real request and compares provider and gateway token counts. The authenticated `GET /api/team/usage` endpoint returns exact cumulative tokens, internally estimated INR spend, unknown usage estimates and outstanding reservations.
 
 SQLite is a deliberate single-host development and deployment choice, not a multi-replica production database. Price conversion uses configurable internal list prices. See [architecture decisions](docs/architecture.md) for limitations and data durability.
+
+## Phase 4 live cache and guardrail checks
+
+With evaluation hooks enabled and the local gateway running, run `python tests/cache_guardrails_live.py`. The test checks exact cache, semantic cache, team isolation, PII redaction, topic policy and structured output. The live test makes several small real calls. Models and embedding service access may depend on your quota. Only synthetic example data is used.
+
+Cache behavior is deliberately conservative; exact lookups remain functional if the embedding endpoint times out. See the architecture notes for restrictions and cost-accounting details.

@@ -18,3 +18,8 @@ India AI Open permits AI tools and asks participants to explain their use.
 - The original local foundation and phase 2 passed on the participant's laptop. The participant reported completing live gateway tests; exact four-result output was not captured.
 - 26 local credential-free tests passed (including concurrent reservations, restart persistence, token accounting and zero-budget rejection).
 - Pricing defaults are from public provider list prices; INR/USD is a configurable reference rate of 90, not a current exchange-rate quote. Validate actual provider billing separately.
+
+## Phase 4
+- The participant's Phase 3 live test returned HTTP 429 for a zero-budget team, HTTP 200 for a live request, identical provider and gateway counts of 114 tokens, and list-price cost INR 0.002429.
+- AI helped implement conservative cache eligibility, embedding-based similarity, TTL, team isolation, pattern redaction, topic policy, JSON schema validation and one repair attempt.
+- 37 credential-free tests passed locally. The embeddings and schemas were tested via mock provider responses; live semantic retrieval is a separate verification step.
