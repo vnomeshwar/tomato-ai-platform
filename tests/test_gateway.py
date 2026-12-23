@@ -23,6 +23,7 @@ class GatewayTests(unittest.TestCase):
         self.calls = []
         self.fail = {}
         self.first_stream_error = False
+        self.omit_stream_usage = False
 
         def upstream(request):
             payload = json.loads(request.content)
@@ -41,7 +42,10 @@ class GatewayTests(unittest.TestCase):
                         "tool_calls": [{"index": 0, "id": "call_1", "type": "function",
                                         "function": {"name": "lookup", "arguments": "{}"}}]}
                     body = "data: " + json.dumps({"id": "chatcmpl-test", "object": "chat.completion.chunk",
-                                                 "choices": [{"index": 0, "delta": delta}]}) + "\n\ndata: [DONE]\n\n"
+                                                 "choices": [{"index": 0, "delta": delta}]}) + "\n\n"
+                    if not self.omit_stream_usage:
+                        body += 'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}\n\n'
+                    body += "data: [DONE]\n\n"
                 return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
             message = {"role": "assistant", "content": "hello"}
             if "tools" in payload:
@@ -129,6 +133,38 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/chat/completions", json=REQUEST, headers=headers).status_code, 200)
         self.assertEqual(self.client.post("/v1/chat/completions", json=REQUEST, headers=headers).status_code, 429)
         self.assertEqual(self.client.post("/v1/chat/completions", json=REQUEST, headers=self.headers).status_code, 200)
+
+    def test_zero_rupee_budget_rejects_before_provider(self):
+        r = self.client.post("/v1/chat/completions", json=REQUEST, headers=self.team(budget_inr=0))
+        self.assertEqual(r.status_code, 429)
+        self.assertEqual(r.json()["error"]["code"], "budget_exceeded")
+        self.assertEqual(self.calls, [])
+
+    def test_zero_token_budget(self):
+        r = self.client.post("/v1/chat/completions", json=REQUEST, headers=self.team(token_budget=0))
+        self.assertEqual(r.status_code, 429)
+        self.assertEqual(self.calls, [])
+
+    def test_exact_nonstream_accounting(self):
+        self.client.post("/v1/chat/completions", json=REQUEST, headers=self.headers)
+        usage = self.client.get("/api/team/usage", headers=self.headers).json()
+        self.assertEqual(usage["total_tokens"], 5)
+        self.assertGreater(usage["spend_inr"], 0)
+        self.assertEqual(usage["reserved_tokens"], 0)
+
+    def test_stream_accounting(self):
+        self.client.post("/v1/chat/completions", json={**REQUEST, "stream": True}, headers=self.headers)
+        usage = self.client.get("/api/team/usage", headers=self.headers).json()
+        self.assertEqual(usage["total_tokens"], 5)
+        self.assertEqual(usage["estimated_unknown_tokens"], 0)
+
+    def test_missing_stream_usage_not_fabricated(self):
+        self.omit_stream_usage = True
+        self.client.post("/v1/chat/completions", json={**REQUEST, "stream": True}, headers=self.headers)
+        usage = self.client.get("/api/team/usage", headers=self.headers).json()
+        self.assertEqual(usage["total_tokens"], 0)
+        self.assertGreater(usage["estimated_unknown_tokens"], 0)
+        self.assertEqual(usage["reserved_tokens"], 0)
 
     def test_hooks_disabled(self):
         app = create_app(PROVIDERS, transport=httpx.MockTransport(lambda r: httpx.Response(503)), eval_enabled=False)

@@ -2,7 +2,7 @@
 
 An original project for the India AI Open 2026 AI Engineer – Scale challenge: a multi-team LLM platform for secure, reliable and cost-aware model access.
 
-**Current milestone: Phase 2 – gateway integration.** OpenAI-compatible JSON and SSE routing, tool forwarding, authenticated requests, in-memory RPM limits, retries and circuit breaking are implemented and mock-tested. Real provider validation is required; data persistence, budget accounting, guardrails, cache, dashboard, evals, and reference agent remain pending.
+**Current milestone: Phase 3 – durable budgets.** OpenAI-compatible JSON and SSE routing, tool forwarding, authenticated requests, retries, circuit breaking, SQLite-backed rate limits and token/INR reservations are implemented and tested. PII guardrails, cache, dashboard, evals, and reference agent remain pending.
 
 ## Service layout
 
@@ -48,7 +48,7 @@ Gateway listens at port 8000; control plane is bound to loopback at port 8001. P
 - [x] Phase 1: Service layout, development configuration, liveness checks, CI workflow and architecture decisions
 - [x] Phase 2: Provider adapters, chat completions, streaming, tools and development keys (live validation pending)
 - [ ] Phase 3: Policies, retries, fallback, circuit breaker, exact chaos hook (baseline implemented; measured routing pending)
-- [ ] Phase 4: Atomic rate limits and token/INR budgets
+- [x] Phase 4: Atomic rate limits and token/INR budgets (single-host SQLite ledger)
 - [ ] Phase 5: Team-isolated semantic cache
 - [ ] Phase 6: PII, policy and schema guardrails
 - [ ] Phase 7: Prompt registry and evaluation runs
@@ -64,4 +64,10 @@ Read [architecture decisions](docs/architecture.md) and the [AI-assisted develop
 2. Install requirements, then run `python -m unittest discover -v`.
 3. Start the gateway with `python -m uvicorn gateway.main:app --port 8000`.
 4. In a second terminal, run `python tests/gateway_live.py`. This makes four small real provider requests and may consume provider quota or incur charges on a paid plan. It prints only provider names and statuses.
-5. Turn off evaluation hooks when not testing. Keys are in memory and recreated after each restart. Never publish .env.
+5. Turn off evaluation hooks when not testing. Keys and budgets persist in the SQLite ledger. Keep the data directory private. Never publish .env.
+
+## Phase 3 budget smoke test
+
+With the gateway running locally and evaluation hooks enabled, run `python tests/budget_live.py`. It first creates a zero-rupee team and checks for HTTP 429 without calling a provider, then makes one small real request and compares provider and gateway token counts. The authenticated `GET /api/team/usage` endpoint returns exact cumulative tokens, internally estimated INR spend, unknown usage estimates and outstanding reservations.
+
+SQLite is a deliberate single-host development and deployment choice, not a multi-replica production database. Price conversion uses configurable internal list prices. See [architecture decisions](docs/architecture.md) for limitations and data durability.

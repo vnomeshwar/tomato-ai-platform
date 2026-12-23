@@ -27,6 +27,8 @@ services:
     env_file: .env
     ports:
       - "8000:8000"
+    volumes:
+      - gateway-data:/app/data
     depends_on:
       postgres:
         condition: service_healthy
@@ -47,3 +49,4 @@ services:
 volumes:
   postgres-data:
   redis-data:
+  gateway-data:

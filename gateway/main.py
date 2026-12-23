@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
+from .accounting import estimate, get_usage, price_for
 from .providers import Circuit, Provider, configured_providers, route
 from .teams import Team, TeamOptions, Teams
 
@@ -23,6 +24,9 @@ class ChatRequest(BaseModel):
     messages: list[dict[str, Any]] = Field(min_length=1)
     stream: bool = False
     tools: list[dict[str, Any]] | None = None
+    max_tokens: int | None = Field(default=None, ge=1, le=65536)
+    max_completion_tokens: int | None = Field(default=None, ge=1, le=65536)
+    n: int = Field(default=1, ge=1, le=1)
 
 
 class UpstreamFailure(Exception):
@@ -56,12 +60,12 @@ async def next_event(lines):
 
 def create_app(providers: list[Provider] | None = None, *,
                transport: httpx.AsyncBaseTransport | None = None,
-               eval_enabled: bool | None = None) -> FastAPI:
+               eval_enabled: bool | None = None, database: str | None = None) -> FastAPI:
     load_dotenv()
     provider_list = configured_providers() if providers is None else providers
     hooks = (os.getenv("TOMATO_ENABLE_EVAL_HOOKS", "false").lower() == "true"
              if eval_enabled is None else eval_enabled)
-    teams = Teams()
+    teams = Teams(database or (":memory:" if transport is not None else os.getenv("TOMATO_DB_PATH", "data/tomato.sqlite3")))
     circuits = {p.name: Circuit() for p in provider_list}
     bearer = HTTPBearer(auto_error=False)
 
@@ -75,7 +79,7 @@ def create_app(providers: list[Provider] | None = None, *,
             application.state.client = client
             yield
 
-    app = FastAPI(title="Tomato AI Gateway", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="Tomato AI Gateway", version="0.3.0", lifespan=lifespan)
 
     @app.exception_handler(RequestValidationError)
     async def validation_handler(request, exc):
@@ -96,23 +100,35 @@ def create_app(providers: list[Provider] | None = None, *,
     async def eval_team(options: TeamOptions | None = None):
         if not hooks:
             raise HTTPException(404)
-        return {"api_key": teams.create(options or TeamOptions())}
+        return {"api_key": await asyncio.to_thread(teams.create, options or TeamOptions())}
 
     async def authenticate(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
-        team = teams.find(credentials.credentials) if credentials else None
+        team = await asyncio.to_thread(teams.find, credentials.credentials) if credentials else None
         if team is None:
             raise HTTPException(401, "Invalid or missing API key")
         return team
+
+    @app.get("/api/team/usage")
+    async def team_usage(team: Team = Depends(authenticate)):
+        return await asyncio.to_thread(teams.usage, team)
 
     @app.post("/v1/chat/completions")
     async def chat(body: ChatRequest, request: Request,
                    team: Team = Depends(authenticate),
                    chaos: str | None = Header(default=None, alias="X-Tomato-Chaos")):
-        if not team.take_request():
+        if not await asyncio.to_thread(teams.take_request, team):
             return error(429, "Team key request limit exceeded", "rate_limit_exceeded")
         payload = body.model_dump(exclude_none=True)
+        if body.max_tokens is not None and body.max_completion_tokens is not None:
+            return error(400, "Supply only one output token limit", "invalid_request_error")
+        if body.max_tokens is None and body.max_completion_tokens is None:
+            payload["max_tokens"] = 512
+        # Both compatible providers support requesting final stream usage.
+        if body.stream:
+            payload["stream_options"] = {"include_usage": True}
         ordered = route(provider_list, body.model, team.options.policy)
         skipped = False
+        budget_denied = False
 
         for provider in ordered:
             circuit = circuits[provider.name]
@@ -123,11 +139,20 @@ def create_app(providers: list[Provider] | None = None, *,
                 skipped = True
                 continue
             headers, outgoing = provider.request(payload)
+            price = price_for(provider.name)
+            prompt_cap, completion_cap = estimate(outgoing)
 
             # One retry on transient failures, then try the next provider.
             for attempt in range(2):
+                reservation = await asyncio.to_thread(teams.reserve, team, prompt_cap + completion_cap, price.cost(prompt_cap, completion_cap))
+                if reservation is None:
+                    budget_denied = True
+                    circuit.release()
+                    break
                 upstream = None
                 handed_off = False
+                usage = None
+                unknown = False
                 try:
                     client = request.app.state.client
                     if body.stream:
@@ -145,6 +170,7 @@ def create_app(providers: list[Provider] | None = None, *,
                         circuit.release()
                         return error(400, "Provider rejected the request", "invalid_request_error")
 
+                    unknown = True  # An accepted request may have incurred usage.
                     response_headers = {
                         "X-Tomato-Provider": provider.name,
                         "X-Tomato-Fallback": str(skipped).lower(),
@@ -156,6 +182,7 @@ def create_app(providers: list[Provider] | None = None, *,
                             raise UpstreamFailure() from None
                         if not isinstance(result, dict) or "choices" not in result:
                             raise UpstreamFailure()
+                        usage = get_usage(result)
                         circuit.success()
                         return JSONResponse(result, headers=response_headers)
 
@@ -168,10 +195,13 @@ def create_app(providers: list[Provider] | None = None, *,
                     if first == "[DONE]":
                         raise UpstreamFailure()
 
-                    async def events(response=upstream, iterator=lines, initial=first, breaker=circuit):
+                    async def events(response=upstream, iterator=lines, initial=first, breaker=circuit, hold=reservation, tariff=price):
+                        stream_usage = None
                         try:
                             current = initial
                             while True:
+                                if current != "[DONE]":
+                                    stream_usage = get_usage(json.loads(current)) or stream_usage
                                 yield f"data: {current}\n\n"
                                 if current == "[DONE]":
                                     breaker.success()
@@ -182,26 +212,34 @@ def create_app(providers: list[Provider] | None = None, *,
                             yield 'data: {"error":{"message":"Upstream stream interrupted","type":"upstream_error"}}\n\n'
                         finally:
                             breaker.release()
+                            await asyncio.shield(asyncio.to_thread(teams.settle, hold, stream_usage, tariff.cost(*stream_usage) if stream_usage else 0, stream_usage is None))
                             await response.aclose()
 
                     handed_off = True
                     return StreamingResponse(events(), media_type="text/event-stream",
                                              headers={**response_headers, "Cache-Control": "no-cache"})
 
-                except (httpx.HTTPError, TimeoutError, UpstreamFailure, StopAsyncIteration):
+                except (httpx.HTTPError, TimeoutError, UpstreamFailure, StopAsyncIteration) as exc:
+                    if isinstance(exc, (httpx.ReadTimeout, httpx.ReadError, TimeoutError)):
+                        unknown = True
                     # Never expose upstream headers, request bodies or credentials.
                     if attempt == 0:
                         await asyncio.sleep(0.15)
                     else:
                         circuit.failure()
                 except asyncio.CancelledError:
+                    unknown = True
                     circuit.release()
                     raise
                 finally:
-                    if upstream is not None and not handed_off:
-                        await upstream.aclose()
+                    if not handed_off:
+                        await asyncio.shield(asyncio.to_thread(teams.settle, reservation, usage, price.cost(*usage) if usage else 0, unknown and usage is None))
+                        if upstream is not None:
+                            await upstream.aclose()
             skipped = True
 
+        if budget_denied:
+            return error(429, "Team token or INR budget exceeded", "budget_exceeded")
         return error(503, "No available LLM provider", "provider_unavailable")
 
     return app

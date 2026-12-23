@@ -12,3 +12,9 @@ India AI Open permits AI tools and asks participants to explain their use.
 - In the participant's smoke checks, Groq generated READY. Gemini 3.8 Flash returned 503 and Helium timed out; native model-list returned HTTP 200. The lighter Gemini model's actual generation and gateway-level live checks still require verification.
 - A local health-test failure due to the build environment's SOCKS proxy was fixed by giving tests a mock HTTP transport instead of attempting live network access.
 - 17 credential-free tests passed during development. Live results must be recorded separately.
+
+## Phase 3
+- AI assisted with SQLite transactions, budget reservations, provider-specific price calculations, settlement and test cases.
+- The original local foundation and phase 2 passed on the participant's laptop. The participant reported completing live gateway tests; exact four-result output was not captured.
+- 26 local credential-free tests passed (including concurrent reservations, restart persistence, token accounting and zero-budget rejection).
+- Pricing defaults are from public provider list prices; INR/USD is a configurable reference rate of 90, not a current exchange-rate quote. Validate actual provider billing separately.
