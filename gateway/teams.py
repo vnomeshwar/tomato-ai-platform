@@ -162,3 +162,13 @@ class Teams:
             "estimated_unknown_spend_inr": row["unknown_spend"] / MICRO,
             "reserved_tokens": row["reserved_tokens"], "reserved_inr": row["reserved_spend"] / MICRO,
         }
+
+    def list(self) -> list[dict]:
+        with self.lock:
+            rows = self.conn.execute("SELECT id,options,prompt_tokens,completion_tokens,spend FROM teams ORDER BY id").fetchall()
+        return [{"team_id":r["id"],"policy":TeamOptions.model_validate_json(r["options"]).policy,
+                 "rpm":TeamOptions.model_validate_json(r["options"]).rpm,
+                 "budget_inr":TeamOptions.model_validate_json(r["options"]).budget_inr,
+                 "token_budget":TeamOptions.model_validate_json(r["options"]).token_budget,
+                 "tokens":r["prompt_tokens"]+r["completion_tokens"],"spend_inr":r["spend"]/MICRO}
+                for r in rows]

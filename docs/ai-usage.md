@@ -23,3 +23,8 @@ India AI Open permits AI tools and asks participants to explain their use.
 - The participant's Phase 3 live test returned HTTP 429 for a zero-budget team, HTTP 200 for a live request, identical provider and gateway counts of 114 tokens, and list-price cost INR 0.002429.
 - AI helped implement conservative cache eligibility, embedding-based similarity, TTL, team isolation, pattern redaction, topic policy, JSON schema validation and one repair attempt.
 - 37 credential-free tests passed locally. The embeddings and schemas were tested via mock provider responses; live semantic retrieval is a separate verification step.
+
+## Phase 5
+- AI assisted with the versioned prompt registry, authenticated control-plane endpoints, async metadata-only traces, eval worker and dashboard.
+- 42 credential-free automated tests passed. The new tests cover version promotion, strict interpolation, admin authentication, job claiming, trace usage/PII isolation, metrics and fallback-aware scoring.
+- Live evaluation results and deployment verification must be recorded separately. The smoke dataset is synthetic and has only one case; no claim of comparative model quality is made.

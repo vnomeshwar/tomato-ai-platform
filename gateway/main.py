@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import time
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -13,7 +14,10 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
-from .accounting import estimate, get_usage, price_for
+from .accounting import estimate, get_usage, price_for, MICRO
+from .tracing import TraceEmitter, TraceMiddleware
+from control_plane.registry import Registry
+from trace_worker.store import TraceStore
 from .cache import SemanticCache, Embed, make_query, gemini_embedding, replay
 from .guardrails import blocked, redact, schema_validator, schema_instruction, valid_result
 from .providers import Circuit, Provider, configured_providers, route
@@ -67,7 +71,11 @@ def create_app(providers: list[Provider] | None = None, *,
     provider_list = configured_providers() if providers is None else providers
     hooks = (os.getenv("TOMATO_ENABLE_EVAL_HOOKS", "false").lower() == "true"
              if eval_enabled is None else eval_enabled)
-    teams = Teams(database or (":memory:" if transport is not None else os.getenv("TOMATO_DB_PATH", "data/tomato.sqlite3")))
+    db = database or (":memory:" if transport is not None else os.getenv("TOMATO_DB_PATH", "data/tomato.sqlite3"))
+    teams = Teams(db)
+    registry = Registry(db)
+    trace_store = TraceStore(db)
+    emitter = TraceEmitter(trace_store)
     circuits = {p.name: Circuit() for p in provider_list}
     cache = SemanticCache()
     embedding_key = os.getenv("GEMINI_API_KEY", "") if transport is None else ""
@@ -81,9 +89,17 @@ def create_app(providers: list[Provider] | None = None, *,
             transport=transport,
         ) as client:
             application.state.client = client
-            yield
+            await emitter.start()
+            try:
+                yield
+            finally:
+                await emitter.stop()
 
-    app = FastAPI(title="Tomato AI Gateway", version="0.4.0", lifespan=lifespan)
+    app = FastAPI(title="Tomato AI Gateway", version="0.5.0", lifespan=lifespan)
+
+    app.add_middleware(TraceMiddleware, emitter=emitter)
+    app.state.trace_store = trace_store
+    app.state.registry = registry
 
     @app.exception_handler(RequestValidationError)
     async def validation_handler(request, exc):
@@ -106,10 +122,12 @@ def create_app(providers: list[Provider] | None = None, *,
             raise HTTPException(404)
         return {"api_key": await asyncio.to_thread(teams.create, options or TeamOptions())}
 
-    async def authenticate(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+    async def authenticate(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
         team = await asyncio.to_thread(teams.find, credentials.credentials) if credentials else None
         if team is None:
             raise HTTPException(401, "Invalid or missing API key")
+        if hasattr(request.state, "trace"):
+            request.state.trace.update(team_id=team.id, route=team.options.policy)
         return team
 
     @app.get("/api/team/usage")
@@ -123,9 +141,26 @@ def create_app(providers: list[Provider] | None = None, *,
                    chaos: str | None = Header(default=None, alias="X-Tomato-Chaos")):
         if not await asyncio.to_thread(teams.take_request, team):
             return error(429, "Team key request limit exceeded", "rate_limit_exceeded")
+        trace = request.state.trace
         if blocked(body.messages, team.options.blocked_topics):
             return error(403, "Request blocked by team topic policy", "blocked_topic")
-        payload, redactions = redact(body.model_dump(exclude_none=True))
+        raw = body.model_dump(exclude_none=True)
+        prompt = raw.pop("prompt", None)
+        if prompt is not None:
+            try:
+                if not isinstance(prompt,dict) or not isinstance(prompt.get("name"),str) or not isinstance(prompt.get("variables",{}),dict):
+                    raise ValueError()
+                version, rendered = await asyncio.to_thread(registry.render,prompt["name"],prompt.get("version"),prompt.get("variables",{}))
+                raw["messages"] = [{"role":"system","content":rendered},*raw["messages"]]
+                trace.update(prompt_name=prompt["name"],prompt_version=version)
+            except KeyError:
+                return error(404,"Prompt or version not found","prompt_not_found")
+            except (ValueError,TypeError):
+                return error(400,"Invalid prompt template variables","invalid_prompt")
+        if blocked(raw["messages"], team.options.blocked_topics):
+            return error(403, "Request blocked by team topic policy", "blocked_topic")
+        payload, redactions = redact(raw)
+        trace["redactions"] = redactions
         try:
             validator = schema_validator(payload)
         except (ValueError, RecursionError):
@@ -183,6 +218,7 @@ def create_app(providers: list[Provider] | None = None, *,
                     budget_denied = True
                     circuit.release()
                     break
+                started_provider = time.perf_counter()
                 upstream = None
                 handed_off = False
                 usage = None
@@ -198,6 +234,7 @@ def create_app(providers: list[Provider] | None = None, *,
                         upstream = await client.post(provider.url, headers=headers, json=outgoing)
 
                     status = upstream.status_code
+                    trace["provider"] = provider.name
                     if status == 429 or status >= 500 or status in (401, 403, 404):
                         raise UpstreamFailure(status)
                     if not 200 <= status < 300:
@@ -261,7 +298,7 @@ def create_app(providers: list[Provider] | None = None, *,
                     if first == "[DONE]":
                         raise UpstreamFailure()
 
-                    async def events(response=upstream, iterator=lines, initial=first, breaker=circuit, hold=reservation, tariff=price):
+                    async def events(response=upstream, iterator=lines, initial=first, breaker=circuit, hold=reservation, tariff=price, provider_start=started_provider):
                         stream_usage = None
                         try:
                             current = initial
@@ -275,9 +312,17 @@ def create_app(providers: list[Provider] | None = None, *,
                                 current = await next_event(iterator)
                         except (httpx.HTTPError, TimeoutError, UpstreamFailure, StopAsyncIteration):
                             breaker.failure()
+                            trace["status"] = 502
                             yield 'data: {"error":{"message":"Upstream stream interrupted","type":"upstream_error"}}\n\n'
                         finally:
                             breaker.release()
+                            trace["provider_ms"] += (time.perf_counter()-provider_start)*1000
+                            if stream_usage:
+                                trace["prompt_tokens"] += stream_usage[0]
+                                trace["completion_tokens"] += stream_usage[1]
+                                trace["cost_inr"] += tariff.cost(*stream_usage)/MICRO
+                            else:
+                                trace["estimated_unknown_inr"] += hold.cost/MICRO
                             await asyncio.shield(asyncio.to_thread(teams.settle, hold, stream_usage, tariff.cost(*stream_usage) if stream_usage else 0, stream_usage is None))
                             await response.aclose()
 
@@ -300,6 +345,13 @@ def create_app(providers: list[Provider] | None = None, *,
                     raise
                 finally:
                     if not handed_off:
+                        trace["provider_ms"] += (time.perf_counter()-started_provider)*1000
+                        if usage:
+                            trace["prompt_tokens"] += usage[0]
+                            trace["completion_tokens"] += usage[1]
+                            trace["cost_inr"] += price.cost(*usage)/MICRO
+                        elif unknown:
+                            trace["estimated_unknown_inr"] += reservation.cost/MICRO
                         await asyncio.shield(asyncio.to_thread(teams.settle, reservation, usage, price.cost(*usage) if usage else 0, unknown and usage is None))
                         if upstream is not None:
                             await upstream.aclose()

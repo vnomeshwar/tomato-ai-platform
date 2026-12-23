@@ -2,7 +2,7 @@
 
 An original project for the India AI Open 2026 AI Engineer – Scale challenge: a multi-team LLM platform for secure, reliable and cost-aware model access.
 
-**Current milestone: Phase 4 – caching and guardrails.** The gateway includes token/INR reservations, a conservative team-scoped semantic cache, pattern PII redaction, blocked-topic policies and schema validation with repair. Dashboard, traces, evals and reference app remain pending.
+**Current milestone: Phase 5 – registry, evals and observability.** Prompt versions, promotion, background evaluation runs, asynchronous metadata-only traces and an authenticated dashboard are implemented. Live two-provider verification and the reference agent remain pending.
 
 ## Service layout
 
@@ -10,8 +10,8 @@ An original project for the India AI Open 2026 AI Engineer – Scale challenge: 
 | --- | --- |
 | gateway | OpenAI-compatible data plane |
 | control_plane | Teams, keys, budgets, policies and prompts |
-| trace_worker | Planned asynchronous trace consumer |
-| eval_runner | Planned background evaluation jobs |
+| trace_worker | Asynchronous trace consumer and metrics |
+| eval_runner | Background evaluation jobs |
 | refund_agent | Planned reference agent |
 | tests | Automated tests |
 | docs | Architecture and AI usage record |
@@ -41,7 +41,7 @@ Copy `.env.example` to `.env`, change local secrets as needed, then run:
 docker compose up --build
 ```
 
-Gateway listens at port 8000; control plane is bound to loopback at port 8001. PostgreSQL and Redis are internal. The current containers do not connect to the data stores yet. Provider credentials are only needed in later phases; never commit them.
+Gateway listens at port 8000; control plane is bound to loopback at port 8001. PostgreSQL and Redis are internal. The application services share a single-host SQLite data volume; Postgres and Redis remain reserved for migration. Configure both provider credentials and a private admin key; never commit them.
 
 ## Roadmap
 
@@ -51,8 +51,8 @@ Gateway listens at port 8000; control plane is bound to loopback at port 8001. P
 - [x] Phase 4: Atomic rate limits and token/INR budgets (single-host SQLite ledger)
 - [x] Phase 5: Team-isolated semantic cache (live embedding test pending)
 - [x] Phase 6: PII, policy and schema guardrails (mock-tested)
-- [ ] Phase 7: Prompt registry and evaluation runs
-- [ ] Phase 8: Async traces, metrics and admin dashboard
+- [x] Prompt registry and evaluation runner (mock-tested; live comparison pending)
+- [x] Async traces, metrics and admin dashboard (mock-tested)
 - [ ] Phase 9: Refund agent and end-to-end tests
 - [ ] Phase 10: Load test, deployment and submission evidence
 - [ ] Optional: MCP, shadow traffic or A/B routing
@@ -77,3 +77,13 @@ SQLite is a deliberate single-host development and deployment choice, not a mult
 With evaluation hooks enabled and the local gateway running, run `python tests/cache_guardrails_live.py`. The test checks exact cache, semantic cache, team isolation, PII redaction, topic policy and structured output. The live test makes several small real calls. Models and embedding service access may depend on your quota. Only synthetic example data is used.
 
 Cache behavior is deliberately conservative; exact lookups remain functional if the embedding endpoint times out. See the architecture notes for restrictions and cost-accounting details.
+
+## Phase 5 local registry and observability
+
+Set a random private `TOMATO_ADMIN_KEY` in the existing .env (do not overwrite provider keys). All services must use the same `TOMATO_DB_PATH`. With the gateway on port 8000, start the control plane with `python -m uvicorn control_plane.main:app --port 8001`. Start `python -m trace_worker.main` and `python -m eval_runner.main` as separate processes, or set `TOMATO_COMBINED_WORKER=true` and run the eval runner for both loops locally.
+
+Open http://127.0.0.1:8001 and enter the admin key to view request metrics, team spend, recent traces, prompt registry and evaluation comparisons. The admin key is not saved by the browser dashboard. Use the API docs at /docs to create datasets and queue evaluations. The dashboard supports prompt creation/promotion and team/key creation. The gateway accepts a request extension `"prompt": {"name": "refund", "version": 1, "variables": {"region": "India"}}`; omit version to use the promoted version. Pinned versions remain immutable. The response includes X-Tomato-Trace-Id and X-Tomato-Prompt-Version.
+
+Run `python tests/registry_live.py` in a separate terminal for a small two-version, two-provider live comparison. It makes four real requests, may consume quota or paid credits, and reports failures rather than treating a fallback as a result from the requested model. The synthetic one-case smoke dataset is not evidence of broad model quality. The admin dataset endpoint supports up to 20 cases per run. Each comparison records exact-match accuracy, observed mean latency, settled list-price INR cost and actual-provider success count.
+
+The gateway queues a metadata-only trace without awaiting any trace-store write. An async spooler persists to SQLite and the trace worker drains the durable inbox; metrics cover the latest 10,000 stored records. Trace delivery is best effort if the process crashes before spooling or the memory queue overflows. SQLite and the in-process circuit/cache are single-host constraints. See architecture notes.

@@ -5,6 +5,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd --create-home tomato && mkdir -p /app/data && chown tomato:tomato /app/data
 COPY gateway gateway
 COPY control_plane control_plane
+COPY trace_worker trace_worker
+COPY eval_runner eval_runner
 USER tomato
 EXPOSE 8000
 CMD ["uvicorn", "gateway.main:app", "--host", "0.0.0.0", "--port", "8000"]
