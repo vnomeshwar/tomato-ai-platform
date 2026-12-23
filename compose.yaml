@@ -66,6 +66,18 @@ services:
     command: ["python", "-m", "eval_runner.main"]
     depends_on:
       - gateway
+  refund-agent:
+    build: .
+    environment:
+      TOMATO_GATEWAY_URL: http://gateway:8000
+      TOMATO_ORDERS_DB_PATH: data/orders.sqlite3
+    ports:
+      - "127.0.0.1:8002:8000"
+    volumes:
+      - gateway-data:/app/data
+    command: ["uvicorn", "refund_agent.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      - gateway
 volumes:
   postgres-data:
   redis-data:

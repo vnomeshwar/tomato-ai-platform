@@ -7,6 +7,7 @@ COPY gateway gateway
 COPY control_plane control_plane
 COPY trace_worker trace_worker
 COPY eval_runner eval_runner
+COPY refund_agent refund_agent
 USER tomato
 EXPOSE 8000
 CMD ["uvicorn", "gateway.main:app", "--host", "0.0.0.0", "--port", "8000"]

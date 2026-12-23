@@ -28,3 +28,10 @@ India AI Open permits AI tools and asks participants to explain their use.
 - AI assisted with the versioned prompt registry, authenticated control-plane endpoints, async metadata-only traces, eval worker and dashboard.
 - 42 credential-free automated tests passed. The new tests cover version promotion, strict interpolation, admin authentication, job claiming, trace usage/PII isolation, metrics and fallback-aware scoring.
 - Live evaluation results and deployment verification must be recorded separately. The smoke dataset is synthetic and has only one case; no claim of comparative model quality is made.
+
+- The participant subsequently ran the Phase 5 live test: all four pinned model/version comparisons returned the expected label, four traces were persisted, estimated spend was INR 0.009515, and version 2 was promoted. Screenshots supplied by the participant show the dashboard and comparisons; accuracy is one example per pair.
+
+## Phase 6
+- AI-assisted implementation of an original reference app, team-isolated synthetic order store, deterministic refund rules, bounded LLM tool loop, admin-provisioned demo team and browser interface.
+- 52 credential-free tests passed; the new integration test runs the agent through the actual gateway with a mock provider, then confirms four async traces. Tests cover auth, limits, policy, explicit confirmation, concurrent idempotency, wrong-order isolation and incomplete model workflows.
+- Live tool invocation and public deployment still require participant verification. No real payments are implemented.

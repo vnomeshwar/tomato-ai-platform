@@ -2,7 +2,7 @@
 
 An original project for the India AI Open 2026 AI Engineer – Scale challenge: a multi-team LLM platform for secure, reliable and cost-aware model access.
 
-**Current milestone: Phase 5 – registry, evals and observability.** Prompt versions, promotion, background evaluation runs, asynchronous metadata-only traces and an authenticated dashboard are implemented. Live two-provider verification and the reference agent remain pending.
+**Current milestone: Phase 6 – refund-resolution reference agent.** The gateway, registry, evaluation runner, trace pipeline and dashboard are implemented; live two-provider prompt comparison completed. The separate reference app exercises real gateway tool calling against a synthetic database. Its live run and deployment remain pending.
 
 ## Service layout
 
@@ -12,7 +12,7 @@ An original project for the India AI Open 2026 AI Engineer – Scale challenge: 
 | control_plane | Teams, keys, budgets, policies and prompts |
 | trace_worker | Asynchronous trace consumer and metrics |
 | eval_runner | Background evaluation jobs |
-| refund_agent | Planned reference agent |
+| refund_agent | Refund-resolution agent with synthetic order tools |
 | tests | Automated tests |
 | docs | Architecture and AI usage record |
 
@@ -51,9 +51,9 @@ Gateway listens at port 8000; control plane is bound to loopback at port 8001. P
 - [x] Phase 4: Atomic rate limits and token/INR budgets (single-host SQLite ledger)
 - [x] Phase 5: Team-isolated semantic cache (live embedding test pending)
 - [x] Phase 6: PII, policy and schema guardrails (mock-tested)
-- [x] Prompt registry and evaluation runner (mock-tested; live comparison pending)
+- [x] Prompt registry and evaluation runner (live two-provider smoke comparison completed)
 - [x] Async traces, metrics and admin dashboard (mock-tested)
-- [ ] Phase 9: Refund agent and end-to-end tests
+- [x] Refund agent and credential-free end-to-end integration tests (live smoke pending)
 - [ ] Phase 10: Load test, deployment and submission evidence
 - [ ] Optional: MCP, shadow traffic or A/B routing
 
@@ -87,3 +87,32 @@ Open http://127.0.0.1:8001 and enter the admin key to view request metrics, team
 Run `python tests/registry_live.py` in a separate terminal for a small two-version, two-provider live comparison. It makes four real requests, may consume quota or paid credits, and reports failures rather than treating a fallback as a result from the requested model. The synthetic one-case smoke dataset is not evidence of broad model quality. The admin dataset endpoint supports up to 20 cases per run. Each comparison records exact-match accuracy, observed mean latency, settled list-price INR cost and actual-provider success count.
 
 The gateway queues a metadata-only trace without awaiting any trace-store write. An async spooler persists to SQLite and the trace worker drains the durable inbox; metrics cover the latest 10,000 stored records. Trace delivery is best effort if the process crashes before spooling or the memory queue overflows. SQLite and the in-process circuit/cache are single-host constraints. See architecture notes.
+
+### Observed Phase 5 live results (participant laptop, Dec 23, 2026)
+
+| Prompt version | Provider | Exact match (one example) | Measured latency | Estimated INR |
+| --- | --- | ---: | ---: | ---: |
+| v1 | Groq | 1/1 | 335.92 ms | 0.003229 |
+| v1 | Gemini | 1/1 | 857.46 ms | 0.001287 |
+| v2 | Groq | 1/1 | 295.63 ms | 0.003631 |
+| v2 | Gemini | 1/1 | 6506.66 ms | 0.001368 |
+
+Four requests completed on the intended provider; the dashboard recorded four HTTP 200 traces, 391 total tokens and estimated INR 0.009515. The observed end-to-end trace p50/p95 were 291.3/6501.3 ms (nearest-rank percentiles over four samples), and v2 became the active prompt. These are a small single-case smoke comparison, **not** statistical evidence of model quality, a load benchmark or actual billed cost. Eval teams disable the cache.
+
+## Phase 6 reference app
+
+With gateway, control plane and workers running, provision a bounded-budget demo team:
+```bash
+python -m refund_agent.setup_demo
+python -m uvicorn refund_agent.main:app --port 8002
+```
+
+Open http://127.0.0.1:8002 and paste the team API key (not the admin key) from the private .env. The setup script stores it as TOMATO_AGENT_DEMO_KEY without printing it. Alternatively create a team key from the authenticated admin dashboard. Supply that key as Bearer auth for `POST /api/refund/resolve`.
+
+```json
+{"order_id":"ORD-1001","customer_message":"Please check my cancelled order refund.","confirm_refund":false,"model":"auto"}
+```
+
+The agent authenticates against the gateway then uses its OpenAI-compatible completion endpoint for every model turn, with tools get_order, check_refund_eligibility and issue_refund. Tools only operate on the selected synthetic order and team. Backend policy and explicit confirmation govern the simulation; amount cannot be chosen by the model. ORD-1001 and ORD-1002 are eligible, ORD-1003/1004 are not. A valid simulated receipt has a SIM- prefix. Repeated refunds return the same receipt, never a second payment. The UI distinguishes verified tool output from the model's explanation. All gateway trace IDs are returned in the response and are visible in the control plane.
+
+In another terminal, run `python tests/agent_live.py` for an unconfirmed preview on a fresh demo order. Use the web UI to exercise the confirmation and denied cases. This makes real model calls via the gateway and can consume quota. No real orders, customer identity or payment processor are involved. The agent's synthetic records are isolated by team ID and persist in its SQLite database. This reference app is authenticated by team keys; it is not a production customer identity/authorization system.
