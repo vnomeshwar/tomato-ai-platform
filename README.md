@@ -114,4 +114,13 @@ Next: move to shared Postgres and atomic Redis rate/budget controls, durable tra
 
 ## AI usage disclosure
 
-AI assisted in code generation, test construction, debugging and documentation. Nomeshwar worked through the phases, ran Windows and live-provider tests, captured evidence, committed/pushed the project and deployed it. See [docs/ai-usage.md](docs/ai-usage.md) for the phase-by-phase record. The implementation has the limitations listed above; no unverified benchmark or qualification claim is made.
+## AI Usage Disclosure
+
+AI tools were used to assist with implementation,
+debugging, test development and technical documentation.
+The project was developed iteratively, with hands-on
+testing, live-provider validation, version control
+and cloud deployment.
+
+A detailed phase-by-phase AI usage log is available
+in [docs/ai-usage.md](docs/ai-usage.md).
