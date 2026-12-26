@@ -129,3 +129,8 @@ Observed in development on the final code: **50/50 completed streams, 50/50 trac
 See [deployment instructions](docs/deployment.md). Default Docker CMD starts the single-host public demo; separate processes remain available via Compose. Public paths: `/healthz`, `/v1/chat/completions`, `/api/eval/team`, `/api/eval/providers`, `/admin/`, `/agent/`. Settings are injected through environment variables. No secrets are committed. Single-host public demo uses SQLite rather than claiming multi-host resilience.
 
 Windows benchmark: 54/54 tests passed, 50/50 concurrent streams completed, 50/50 traces captured, p95 gateway overhead 257.294 ms, batch time 1.156 seconds. Target under 50 ms not achieved.
+
+## Live Deployment
+https://tomato-ai-platform-74jb.onrender.com
+
+Public smoke test: PASS. Both providers, bidirectional chaos fallback, SSE streaming and refund agent verified on December 26, 2026.
