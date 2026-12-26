@@ -1,6 +1,11 @@
 # Tomato AI Platform
 
-Original project for **India AI Open 2026 · AI Engineer · Scale**. A single OpenAI-compatible gateway for teams using Groq and Gemini, with routing, resilience, cost controls, prompt experiments, tracing and a synthetic refund-resolution agent.
+I developed Tomato AI Platform for India AI Open 2026
+(AI Engineer – Scale). It provides a unified,
+OpenAI-compatible LLM gateway integrating Groq and Gemini,
+with intelligent routing, automatic fallback, cost controls,
+semantic caching, guardrails, prompt evaluations,
+observability and a tool-calling refund-resolution agent.
 
 **Public demo:** https://tomato-ai-platform-74jb.onrender.com
 
@@ -28,8 +33,10 @@ Set `"stream":true` for SSE. Add the header `X-Tomato-Chaos: fail-provider=groq`
 
 4. Paste the same disposable team key into the [refund agent](https://tomato-ai-platform-74jb.onrender.com/agent/). Select ORD-1001 (cancelled, eligible for INR 449) or ORD-1002 (verified issue, INR 299). Preview eligibility; explicitly confirm to simulate a refund. ORD-1003 is ineligible. A repeat of the same refund preserves its receipt. No real money moves. Trace IDs appear in the agent UI.
 
-The admin dashboard requires a separate private TOMATO_ADMIN_KEY; it is not bundled or published. The participant can demonstrate administrator access during the walkthrough or share it in a private evaluator channel if requested. Screenshots show actual dashboard metrics, prompt promotion and eval comparisons. Do not commit any keys.
-
+The admin dashboard requires a separate private TOMATO_ADMIN_KEY; it is not bundled or published. 
+I can demonstrate administrator access during the
+project walkthrough or provide access through a
+private evaluator channel if requested.
 ## Feature status
 
 | Requirement | Implementation and verification |
@@ -110,17 +117,23 @@ Live scripts consume provider quota. Use free provider plans and monitor quotas;
 
 The public demo is hosted on Render Free using one instance with mounted web applications and async workers; local Compose has separately runnable services. SQLite WAL is portable but unsuitable as a horizontally shared database. Render Free sleeps after inactivity and local DB/cache state can reset on restart. Public hooks can provision fresh team keys, but continuous availability, persistent state and cap enforcement across restarts cannot be guaranteed on this free runtime. Provider quota/rate limits apply. See [deployment notes](docs/deployment.md) and [architecture](ARCHITECTURE.md).
 
-Next: move to shared Postgres and atomic Redis rate/budget controls, durable trace queue and vector index; measure routing empirically, strengthen cache and multilingual guardrails, improve eval dataset breadth, and rerun the 50-stream performance benchmark before scaling replicas.
-
-## AI usage disclosure
+My next priority is to improve gateway performance and
+scalability by introducing PostgreSQL, Redis, a durable
+trace queue and a vector index. I also plan to optimize
+routing decisions, strengthen multilingual guardrails,
+expand evaluation datasets and improve gateway latency
+under concurrent workloads.
 
 ## AI Usage Disclosure
 
-AI tools were used to assist with implementation,
-debugging, test development and technical documentation.
-The project was developed iteratively, with hands-on
-testing, live-provider validation, version control
-and cloud deployment.
+I used AI as a development assistant throughout this
+project for code generation, implementation, debugging,
+test development and technical documentation.
+
+I worked through each development phase, executed
+automated and live-provider tests, validated the
+implementation, collected evidence, maintained version
+control and deployed the platform.
 
 A detailed phase-by-phase AI usage log is available
 in [docs/ai-usage.md](docs/ai-usage.md).
