@@ -2,6 +2,7 @@ import asyncio
 import json
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 
 import httpx
@@ -53,10 +54,12 @@ class RegistryTests(unittest.TestCase):
             seen.append(json.loads(req.content))
             return httpx.Response(200,json={"id":"c","choices":[{"message":{"role":"assistant","content":"OK"}}],
                                            "usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}})
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
             db=str(Path(folder)/"shared.sqlite3")
             admin=control(db,"secret")
+            stack.callback(admin.state.close_resources)
             app=create_app(PROVIDERS,transport=httpx.MockTransport(upstream),database=db,eval_enabled=True)
+            stack.callback(app.state.close_resources)
             with TestClient(admin) as a,TestClient(app) as c:
                 ah={"Authorization":"Bearer secret"}
                 for txt in ["old {region}","new {region}"]:
@@ -72,6 +75,7 @@ class RegistryTests(unittest.TestCase):
                 self.assertNotIn("synthetic@example.com",str(seen))
                 trace_id=r.headers["x-tomato-trace-id"]
             traces=TraceStore(db)
+            stack.callback(traces.close)
             self.assertEqual(traces.drain(),1)
             self.assertEqual(traces.drain(),0)
             record=traces.list()[0]

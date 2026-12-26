@@ -1,5 +1,6 @@
 """Durable SQLite development ledger with atomic budget reservations."""
 import hashlib
+import os
 import secrets
 import sqlite3
 import threading
@@ -45,6 +46,9 @@ class Teams:
         if database != ":memory:":
             Path(database).parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        global_cap = os.getenv("TOMATO_GLOBAL_BUDGET_INR")
+        self.global_cap = int(Decimal(global_cap) * MICRO) if global_cap else None
+        self.eval_limit = int(os.getenv("TOMATO_EVAL_TEAM_LIMIT","0"))
         self.conn = sqlite3.connect(database, timeout=5, check_same_thread=False, isolation_level=None)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
@@ -60,6 +64,8 @@ class Teams:
                 reserved_tokens INTEGER NOT NULL DEFAULT 0,
                 reserved_spend INTEGER NOT NULL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS eval_created (id INTEGER PRIMARY KEY CHECK(id=1), count INTEGER NOT NULL);
+            INSERT OR IGNORE INTO eval_created VALUES(1,0);
             CREATE TABLE IF NOT EXISTS requests (key_hash TEXT NOT NULL, at REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS requests_key_at ON requests(key_hash, at);
             CREATE TABLE IF NOT EXISTS reservations (
@@ -81,6 +87,23 @@ class Teams:
             self.conn.execute("INSERT INTO teams(id,key_hash,options) VALUES(?,?,?)",
                               (str(uuid4()), self.digest(key), options.model_dump_json()))
         return key
+
+    def create_eval(self, options: TeamOptions) -> str | None:
+        # Atomic lifetime cap for publicly exposed competition team-creation hook.
+        with self.lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            try:
+                count=self.conn.execute("SELECT count FROM eval_created WHERE id=1").fetchone()[0]
+                if self.eval_limit and count >= self.eval_limit:
+                    self.conn.execute("COMMIT")
+                    return None
+                key=self.create(options)
+                self.conn.execute("UPDATE eval_created SET count=count+1 WHERE id=1")
+                self.conn.execute("COMMIT")
+                return key
+            except BaseException:
+                self.conn.execute("ROLLBACK")
+                raise
 
     def find(self, key: str) -> Team | None:
         with self.lock:
@@ -116,7 +139,11 @@ class Teams:
                 row = self.conn.execute("SELECT * FROM teams WHERE id=?", (team.id,)).fetchone()
                 used = row["prompt_tokens"] + row["completion_tokens"] + row["unknown_tokens"] + row["reserved_tokens"]
                 spent = row["spend"] + row["unknown_spend"] + row["reserved_spend"]
-                if used + tokens > team.options.token_budget or spent + cost > limit or limit == 0:
+                global_denied = False
+                if self.global_cap is not None:
+                    global_spend = self.conn.execute("SELECT COALESCE(SUM(spend+unknown_spend+reserved_spend),0) FROM teams").fetchone()[0]
+                    global_denied = global_spend + cost > self.global_cap or self.global_cap <= 0
+                if global_denied or used + tokens > team.options.token_budget or spent + cost > limit or limit == 0:
                     self.conn.execute("COMMIT")
                     return None
                 reservation = Reservation(str(uuid4()), team.id, tokens, cost)

@@ -87,6 +87,7 @@ def create_app(providers: list[Provider] | None = None, *,
             timeout=httpx.Timeout(15.0, connect=5.0),
             limits=httpx.Limits(max_connections=100, max_keepalive_connections=40),
             transport=transport,
+            trust_env=os.getenv("TOMATO_TRUST_PROXY_ENV","false").lower()=="true",
         ) as client:
             application.state.client = client
             await emitter.start()
@@ -100,6 +101,14 @@ def create_app(providers: list[Provider] | None = None, *,
     app.add_middleware(TraceMiddleware, emitter=emitter)
     app.state.trace_store = trace_store
     app.state.registry = registry
+
+    def close_resources():
+        # Call after the lifespan has stopped, so pending trace writes are drained.
+        teams.close()
+        registry.close()
+        trace_store.close()
+
+    app.state.close_resources = close_resources
 
     @app.exception_handler(RequestValidationError)
     async def validation_handler(request, exc):
@@ -120,7 +129,10 @@ def create_app(providers: list[Provider] | None = None, *,
     async def eval_team(options: TeamOptions | None = None):
         if not hooks:
             raise HTTPException(404)
-        return {"api_key": await asyncio.to_thread(teams.create, options or TeamOptions())}
+        key = await asyncio.to_thread(teams.create_eval, options or TeamOptions())
+        if key is None:
+            return error(429, "Competition team creation limit reached", "rate_limit_exceeded")
+        return {"api_key": key}
 
     async def authenticate(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
         team = await asyncio.to_thread(teams.find, credentials.credentials) if credentials else None

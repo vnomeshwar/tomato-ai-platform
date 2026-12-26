@@ -29,6 +29,10 @@ class TraceStore:
           CREATE INDEX IF NOT EXISTS trace_time ON traces(created_at DESC);
         """)
 
+    def close(self):
+        with self.lock:
+            self.conn.close()
+
     def enqueue(self,events):
         with self.lock:
             self.conn.executemany("INSERT OR IGNORE INTO trace_inbox VALUES(?,?)",[(e["id"],json.dumps(e)) for e in events])

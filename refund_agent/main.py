@@ -33,6 +33,7 @@ def create_app(gateway_url=None, database=None, transport=None):
             yield
     app=FastAPI(title="Tomato Refund Resolution Agent",version="0.6.0",lifespan=lifespan)
     app.state.orders=store
+    app.state.close_resources=store.close
     @app.get("/healthz")
     async def health():
         return {"status":"ok","service":"refund-agent"}

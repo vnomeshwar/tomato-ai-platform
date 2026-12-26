@@ -35,3 +35,10 @@ India AI Open permits AI tools and asks participants to explain their use.
 - AI-assisted implementation of an original reference app, team-isolated synthetic order store, deterministic refund rules, bounded LLM tool loop, admin-provisioned demo team and browser interface.
 - 52 credential-free tests passed; the new integration test runs the agent through the actual gateway with a mock provider, then confirms four async traces. Tests cover auth, limits, policy, explicit confirmation, concurrent idempotency, wrong-order isolation and incomplete model workflows.
 - Live tool invocation and public deployment still require participant verification. No real payments are implemented.
+
+- The participant's live browser screenshot showed eligible order ORD-1001, cancelled before delivery, with INR 449 and confirmation required. Participant reported completing further simulation, denied-order and duplicate-request tests; exact output for those follow-up steps was not supplied here.
+
+## Phase 7
+- AI-assisted deployment entry point, public demo safeguards, load harness and tests. 54 credential-free tests passed.
+- 50 concurrent synthetic HTTP SSE streams completed and 50 traces were drained. Final observed p95 overhead 427.599 ms, exceeding 50 ms. No claim of satisfying the target. Public cloud smoke tests must be run after deployment using the participant's own rotated keys.
+- Participant's Windows run produced 50/50 completed streams and 50/50 traces (p95 gateway overhead 292.085 ms, wall 1.29 s), then failed to delete the temporary SQLite file because connections were open. Two automated tests had the same Windows-only teardown problem. AI added explicit database resource cleanup after services stop and after the test contexts, including hosted worker connections. Development re-test: 54 tests passed and 50 streams completed without a teardown error; Windows re-run required.

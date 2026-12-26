@@ -40,6 +40,10 @@ class Registry:
           result TEXT,created_at REAL NOT NULL,updated_at REAL NOT NULL);
         """)
 
+    def close(self):
+        with self.lock:
+            self.conn.close()
+
     def add_version(self, name: str, template: str) -> int:
         if not NAME.fullmatch(name) or not 1 <= len(template) <= 16000:
             raise ValueError("Invalid prompt name or template size")

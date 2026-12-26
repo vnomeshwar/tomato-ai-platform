@@ -44,6 +44,11 @@ def create_app(database=None, admin_key=None):
     app=FastAPI(title="Tomato AI Control Plane",version="0.5.0")
     app.state.registry=registry
     app.state.traces=traces
+    def close_resources():
+        registry.close()
+        traces.close()
+        teams.close()
+    app.state.close_resources=close_resources
     bearer=HTTPBearer(auto_error=False)
 
     async def auth(credentials: HTTPAuthorizationCredentials | None=Depends(bearer)):

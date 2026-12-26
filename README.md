@@ -2,7 +2,7 @@
 
 An original project for the India AI Open 2026 AI Engineer – Scale challenge: a multi-team LLM platform for secure, reliable and cost-aware model access.
 
-**Current milestone: Phase 6 – refund-resolution reference agent.** The gateway, registry, evaluation runner, trace pipeline and dashboard are implemented; live two-provider prompt comparison completed. The separate reference app exercises real gateway tool calling against a synthetic database. Its live run and deployment remain pending.
+**Current milestone: Phase 7 – benchmark and deployment readiness.** The gateway, registry, evaluation runner, trace pipeline, dashboard and synthetic refund reference app are implemented. Live prompt comparison and agent eligibility preview have been observed on the participant laptop. The hosted deployment must still be verified.
 
 ## Service layout
 
@@ -53,8 +53,9 @@ Gateway listens at port 8000; control plane is bound to loopback at port 8001. P
 - [x] Phase 6: PII, policy and schema guardrails (mock-tested)
 - [x] Prompt registry and evaluation runner (live two-provider smoke comparison completed)
 - [x] Async traces, metrics and admin dashboard (mock-tested)
-- [x] Refund agent and credential-free end-to-end integration tests (live smoke pending)
-- [ ] Phase 10: Load test, deployment and submission evidence
+- [x] Refund agent and credential-free end-to-end integration tests (live eligibility preview verified)
+- [x] Load benchmark: 50 concurrent streams completed; p95 overhead target not met
+- [ ] Public deployment and hosted smoke test
 - [ ] Optional: MCP, shadow traffic or A/B routing
 
 Read [architecture decisions](docs/architecture.md) and the [AI-assisted development record](docs/ai-usage.md).
@@ -116,3 +117,15 @@ Open http://127.0.0.1:8002 and paste the team API key (not the admin key) from t
 The agent authenticates against the gateway then uses its OpenAI-compatible completion endpoint for every model turn, with tools get_order, check_refund_eligibility and issue_refund. Tools only operate on the selected synthetic order and team. Backend policy and explicit confirmation govern the simulation; amount cannot be chosen by the model. ORD-1001 and ORD-1002 are eligible, ORD-1003/1004 are not. A valid simulated receipt has a SIM- prefix. Repeated refunds return the same receipt, never a second payment. The UI distinguishes verified tool output from the model's explanation. All gateway trace IDs are returned in the response and are visible in the control plane.
 
 In another terminal, run `python tests/agent_live.py` for an unconfirmed preview on a fresh demo order. Use the web UI to exercise the confirmation and denied cases. This makes real model calls via the gateway and can consume quota. No real orders, customer identity or payment processor are involved. The agent's synthetic records are isolated by team ID and persist in its SQLite database. This reference app is authenticated by team keys; it is not a production customer identity/authorization system.
+
+## Load benchmark
+
+Run `python -m tests.load_streams --concurrency 50`. This is a credential-free reproducible synthetic SSE benchmark: real HTTP over loopback with five 10 ms delayed provider chunks, a temporary SQLite ledger, an async trace sink and 50 simultaneous streams. It does not call Groq/Gemini or represent provider quotas. Gateway overhead is the request trace lifetime less its measured upstream interval, including pre/post-provider work, thread scheduling and ledger operations. The benchmark uses one process for driver and servers, so it also includes local scheduling contention.
+
+Observed in development on the final code: **50/50 completed streams, 50/50 traces, 1.174 s total batch wall time, p50 overhead 269.689 ms, p95 overhead 427.599 ms, e2e p95 804.291 ms.** A prior run measured p95 overhead 271.583 ms. The requested p95 < 50 ms target is **not achieved**. The measured constraint is the combined synchronous SQLite ledger, CPU/event-loop and local IO contention under the burst, not an externally measured provider delay. A production migration should profile each reservation/settlement and use a shared low-latency atomic budget system plus independently scaled workers, then re-benchmark. Real provider timing and quotas must be measured separately.
+
+## Public demo
+
+See [deployment instructions](docs/deployment.md). Default Docker CMD starts the single-host public demo; separate processes remain available via Compose. Public paths: `/healthz`, `/v1/chat/completions`, `/api/eval/team`, `/api/eval/providers`, `/admin/`, `/agent/`. Settings are injected through environment variables. No secrets are committed. Single-host public demo uses SQLite rather than claiming multi-host resilience.
+
+Windows benchmark: 54/54 tests passed, 50/50 concurrent streams completed, 50/50 traces captured, p95 gateway overhead 257.294 ms, batch time 1.156 seconds. Target under 50 ms not achieved.

@@ -27,6 +27,10 @@ class Orders:
                 refund_id TEXT, PRIMARY KEY(team_id, order_id));
         """)
 
+    def close(self):
+        with self.lock:
+            self.conn.close()
+
     def seed(self, team_id):
         with self.lock:
             self.conn.executemany(
